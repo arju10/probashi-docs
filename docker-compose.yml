@@ -1,0 +1,51 @@
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-probashi}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-probashi}
+      POSTGRES_DB: ${POSTGRES_DB:-probashi}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    # ports:
+    #   - "127.0.0.1:5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  embeddings:
+    # Multilingual E5 (English + Bangla), 384-dim. First start downloads the model (~470 MB).
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.10
+    command: ["--model-id", "intfloat/multilingual-e5-small", "--port", "80"]
+    volumes:
+      - hf_cache:/data
+    # ports:
+    #   - "127.0.0.1:8080:80"
+
+  backend:
+    build: .
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-probashi}:${POSTGRES_PASSWORD:-probashi}@db:5432/${POSTGRES_DB:-probashi}
+      # This file always uses the local "db" service, even if .env holds Supabase settings.
+      MIGRATION_DATABASE_URL: ""
+      DB_TRANSACTION_POOLER: "false"
+      EMBEDDING_BASE_URL: http://embeddings:80
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in .env (at least 32 characters)}
+      RUN_SEED: ${RUN_SEED:-true}
+      RUN_INGEST: ${RUN_INGEST:-true}
+    depends_on:
+      db:
+        condition: service_healthy
+      embeddings:
+        condition: service_started
+    ports:
+      - "8000:8000"
+
+volumes:
+  pgdata:
+  hf_cache:

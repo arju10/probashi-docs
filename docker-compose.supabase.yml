@@ -1,0 +1,36 @@
+# Same app, but the database is YOUR SUPABASE PROJECT (no local Postgres container).
+#
+#   docker compose -f docker-compose.supabase.yml up --build
+#
+# Needs in .env: DATABASE_URL (Supabase *session pooler* URL), JWT_SECRET_KEY, LLM_API_KEY (a free Groq key works).
+# See "Use Supabase for the database" in the README. For fully local development use docker-compose.yml.
+
+services:
+  embeddings:
+    # Multilingual E5 (English + Bangla), 384-dim. First start downloads the model (~470 MB).
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.10
+    command: ["--model-id", "intfloat/multilingual-e5-small", "--port", "80"]
+    volumes:
+      - hf_cache:/data
+    ports:
+      - "127.0.0.1:8080:80"
+
+  backend:
+    build: .
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env to your Supabase session-pooler connection string}
+      EMBEDDING_BASE_URL: http://embeddings:80
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in .env (at least 32 characters)}
+      # The demo seed creates users with default passwords: leave it off for a database on the internet.
+      RUN_SEED: ${RUN_SEED:-false}
+      RUN_INGEST: ${RUN_INGEST:-true}
+    depends_on:
+      embeddings:
+        condition: service_started
+    ports:
+      - "8000:8000"
+
+volumes:
+  hf_cache:
